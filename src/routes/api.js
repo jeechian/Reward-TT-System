@@ -249,7 +249,7 @@ r.delete('/bots/:id', requirePerm('can_manage_bots'), async (req, res) => {
 r.get('/posts', async (req, res) => {
   const history = req.query.status === 'history';
   let q = admin.from('posts')
-    .select('id,user_id,image_path,copyright,scheduled_at,status,sent_at,delivered_to,error,attempts,bot_id,bots(name,api_url,bot_communities(title))')
+    .select('id,user_id,copyright,scheduled_at,status,sent_at,delivered_to,error,attempts,bot_id,bots(name,api_url,bot_communities(title))')
     .eq('company_id', req.company.id);
   q = history
     ? q.in('status', ['sent', 'failed']).order('scheduled_at', { ascending: false })
@@ -257,21 +257,16 @@ r.get('/posts', async (req, res) => {
   const { data, error } = await q.limit(200);
   if (error) throw error;
 
-  let urls = {};
   const emails = {};
   if (data.length) {
     const { data: people } = await admin.from('profiles').select('id,email')
       .in('id', [...new Set(data.map((p) => p.user_id).filter(Boolean))]);
     for (const u of people || []) emails[u.id] = u.email;
-    const { data: signed } = await admin.storage.from(config.bucket)
-      .createSignedUrls(data.map((p) => p.image_path), 3600);
-    for (const s of signed || []) if (s.signedUrl) urls[s.path] = s.signedUrl;
   }
   res.json({
-    posts: data.map(({ image_path, bots, user_id, ...p }) => ({
+    posts: data.map(({ bots, user_id, ...p }) => ({
       ...p,
       created_by: emails[user_id] || 'deleted user',
-      image_url: urls[image_path] || null,
       bot: bots && {
         name: bots.name,
         telegram: isTelegram(bots.api_url),
@@ -365,6 +360,19 @@ r.post('/posts', requirePerm('can_schedule'), async (req, res) => {
   }
   await removeFiles(draft.source_path);
   res.status(201).json({ post: data });
+});
+
+// The image of one waiting post, only when somebody presses View. Lists never include
+// images: loading them again and again used up the Supabase download limit (egress).
+r.get('/posts/:id/image', async (req, res) => {
+  if (!isUuid(req.params.id)) return bad(res, 'Post not found.', 404);
+  const { data, error } = await admin.from('posts').select('image_path')
+    .eq('id', req.params.id).eq('company_id', req.company.id).in('status', ['pending', 'sending']).maybeSingle();
+  if (error) throw error;
+  if (!data) return bad(res, 'This post was already sent, so its image is gone.', 404);
+  const { data: signed } = await admin.storage.from(config.bucket).createSignedUrl(data.image_path, 3600);
+  if (!signed?.signedUrl) return bad(res, 'The image could not be loaded.', 404);
+  res.json({ image_url: signed.signedUrl });
 });
 
 // Only posts that have not been sent can be deleted by the user.

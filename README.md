@@ -2,7 +2,7 @@
 
 Upload an image → choose an image template → choose a copyright template and fill in its empty boxes
 (or change the text for this post) → choose a bot → it posts to every channel
-the bot is in, at the time you set. Posts and images are deleted 3 days after sending.
+the bot is in, at the time you set. Images are deleted right after sending, and the text 3 days later.
 
 Same base as Daily system, but a separate project: own code, database, website and Telegram bot.
 
