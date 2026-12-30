@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@source "../public";
+
+@theme {
+  --color-acc: #b01020;
+  --color-acc-soft: #fdf0cf;
+  --color-ink: #26120e;
+  --color-mut: #6b5548;
+  --color-line: #eadbbf;
+  --color-pan: #fdf8ec;
+  --color-gold: #f2c14e;
+  --color-cream: #fdf0cf;
+  --color-lacquer: #8c0f1c;
+  --color-lacquer-deep: #5e0710;
+  --color-ok: #0f7a4a;
+  --color-bad: #c0262d;
+  --color-warn: #9a5b00;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-serif: "Spectral", Georgia, serif;
+}
+
+@layer base {
+  body { @apply bg-white font-sans text-ink antialiased; }
+  h1, h2, h3 { @apply font-serif font-semibold leading-tight; }
+  [hidden] { display: none !important; }
+  :focus-visible { @apply outline-3 outline-offset-2 outline-acc; }
+}
+
+@layer components {
+  .dlg { @apply m-auto w-[min(560px,calc(100vw-32px))] rounded-2xl p-5 backdrop:bg-black/50 max-sm:mb-0 max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none; }
+  .dlg-big { @apply m-auto h-[90dvh] max-h-none w-[90vw] max-w-none overflow-hidden rounded-2xl p-0 backdrop:bg-black/50; }
+  .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-line bg-white px-4 font-semibold text-ink transition hover:bg-pan disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-pri { @apply border-gold bg-acc text-cream hover:bg-lacquer; }
+  .btn-sm { @apply min-h-9 px-3 text-sm; }
+  .btn-bad { @apply text-bad; }
+  .lbl { @apply mb-1.5 block text-sm font-semibold; }
+  .field { @apply min-h-11 w-full rounded-[10px] border border-line bg-white px-3 py-2.5 text-base outline-none focus:border-acc focus:ring-2 focus:ring-acc/25; }
+  .hint { @apply mt-1.5 text-[13px] text-mut; }
+  .err { @apply text-sm text-bad; }
+  .card { @apply rounded-2xl border border-line bg-white p-4 sm:p-5; }
+  .pill { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; }
+  .link { @apply cursor-pointer font-semibold text-acc underline; }
+  .nav-btn { @apply relative flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 font-medium text-cream/85 hover:text-gold max-md:px-0.5; }
+  .nav-btn[aria-current="page"] { @apply bg-gold font-semibold text-lacquer-deep hover:text-lacquer-deep; }
+  .count { @apply ms-auto rounded-full bg-cream px-2 text-xs text-acc max-md:absolute max-md:top-1 max-md:left-[calc(50%+6px)] max-md:ms-0 ; }
+}
