@@ -250,7 +250,7 @@ export async function sendToBot(bot, { blob, filename, copyright, postId }) {
   for (const c of communities) {
     const form = new FormData();
     form.append('chat_id', c.chat_id);
-    form.append('caption', copyright.slice(0, 1024));
+    if (copyright) form.append('caption', copyright.slice(0, 1024));
     form.append('photo', blob, filename);
     try {
       await call(`${tg}/sendPhoto`, { method: 'POST', body: form });

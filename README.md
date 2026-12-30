@@ -38,9 +38,11 @@ Run `npm run build:css` before committing style changes.
 
 Made on the **Templates** page and shared by the company.
 
-- **Image template:** a picture and the area where the photo goes. The photo is never cropped: if its shape
-  differs from the area, the template is stretched to fit it (`src/image.js`).
+- **Image template:** a PNG with a see-through (transparent) space. The app finds the space and puts the photo
+  behind the template, so decorations lie over the photo. If the photo has another shape than the space, the
+  template is stretched to fit (`src/image.js`). When uploading, the user can choose a part of the photo.
 - **Copyright template:** text in 1 to 3 languages. `[[Price]]` in the text is an empty box called Price.
+- When scheduling, both can also be **None** (plain photo / no text), and the text can be **Custom** (written from scratch).
 
 ## Who can do what
 

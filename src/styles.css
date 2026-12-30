@@ -2,16 +2,12 @@
 @source "../public";
 
 @theme {
-  --color-acc: #b01020;
-  --color-acc-soft: #fdf0cf;
-  --color-ink: #26120e;
-  --color-mut: #6b5548;
-  --color-line: #eadbbf;
-  --color-pan: #fdf8ec;
-  --color-gold: #f2c14e;
-  --color-cream: #fdf0cf;
-  --color-lacquer: #8c0f1c;
-  --color-lacquer-deep: #5e0710;
+  --color-acc: #7c4fe0;
+  --color-acc-soft: #f1eaff;
+  --color-ink: #211a33;
+  --color-mut: #645c78;
+  --color-line: #e4dcf5;
+  --color-pan: #faf8ff;
   --color-ok: #0f7a4a;
   --color-bad: #c0262d;
   --color-warn: #9a5b00;
@@ -27,10 +23,13 @@
 }
 
 @layer components {
+  .checker { background: repeating-conic-gradient(#d9d5e3 0% 25%, #fff 0% 50%) 0 0 / 20px 20px; } /* see-through parts of a picture */
   .dlg { @apply m-auto w-[min(560px,calc(100vw-32px))] rounded-2xl p-5 backdrop:bg-black/50 max-sm:mb-0 max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none; }
   .dlg-big { @apply m-auto h-[90dvh] max-h-none w-[90vw] max-w-none overflow-hidden rounded-2xl p-0 backdrop:bg-black/50; }
+  .seg { @apply min-h-10 cursor-pointer rounded-[9px] px-2 text-sm font-semibold text-mut; }
+  .seg[aria-pressed="true"] { @apply bg-white text-acc shadow-sm; }
   .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] border border-line bg-white px-4 font-semibold text-ink transition hover:bg-pan disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-pri { @apply border-gold bg-acc text-cream hover:bg-lacquer; }
+  .btn-pri { @apply border-acc bg-acc text-white hover:bg-acc/90; }
   .btn-sm { @apply min-h-9 px-3 text-sm; }
   .btn-bad { @apply text-bad; }
   .lbl { @apply mb-1.5 block text-sm font-semibold; }
@@ -40,7 +39,8 @@
   .card { @apply rounded-2xl border border-line bg-white p-4 sm:p-5; }
   .pill { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; }
   .link { @apply cursor-pointer font-semibold text-acc underline; }
-  .nav-btn { @apply relative flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 font-medium text-cream/85 hover:text-gold max-md:px-0.5; }
-  .nav-btn[aria-current="page"] { @apply bg-gold font-semibold text-lacquer-deep hover:text-lacquer-deep; }
-  .count { @apply ms-auto rounded-full bg-cream px-2 text-xs text-acc max-md:absolute max-md:top-1 max-md:left-[calc(50%+6px)] max-md:ms-0 ; }
+  .nav-btn { @apply relative flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 font-medium text-mut hover:text-acc max-md:px-0.5; }
+  .nav-btn[aria-current="page"] { @apply bg-acc font-semibold text-white hover:text-white; }
+  .count { @apply ms-auto rounded-full bg-acc px-2 text-xs text-white max-md:absolute max-md:top-1 max-md:left-[calc(50%+6px)] max-md:ms-0; }
+  .nav-btn[aria-current="page"] .count { @apply bg-white text-acc; }
 }

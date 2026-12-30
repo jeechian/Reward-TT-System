@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { admin, anon } from '../supabase.js';
 import { requireAuth, loadCompany, requireAdmin, requirePerm, PERMS, setSession } from '../session.js';
 import { generatePassword } from '../password.js';
-import { placeInTemplate } from '../image.js';
+import { placeInTemplate, plainPhoto } from '../image.js';
 import { store, removeFiles, readImage, download, saveUpload } from '../storage.js';
 import templateRoutes, { LANGS, findTemplate } from './templates.js';
 import { checkBotUrl, normalizeBotUrl, testBot, syncCommunities, addChannelManually, isTelegram } from '../sender.js';
@@ -301,17 +301,18 @@ r.post('/drafts', requirePerm('can_schedule'), readImage, async (req, res) => {
 const DRAFT_GONE = 'This upload has expired. Please choose the image again.';
 r.post('/drafts/:id/generate', requirePerm('can_schedule'), async (req, res) => {
   if (!isUuid(req.params.id)) return bad(res, DRAFT_GONE, 404);
-  const template = await findTemplate('image_templates', req.body.template_id, req.company.id);
+  const plain = req.body.template_id === 'none';
+  const template = plain ? { id: 'none' } : await findTemplate('image_templates', req.body.template_id, req.company.id);
   if (!template) return bad(res, 'This template was removed. Choose another one.');
   const { data: draft, error } = await admin.from('drafts').select('id,source_path,image_path')
     .eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
   if (error) throw error;
   if (!draft) return bad(res, DRAFT_GONE, 404);
 
-  const [photo, frame] = await Promise.all([download(draft.source_path), download(template.image_path)]);
+  const [photo, frame] = await Promise.all([download(draft.source_path), plain ? null : download(template.image_path)]);
   let image;
   try {
-    image = await placeInTemplate({ photo, template: frame, area: template });
+    image = plain ? await plainPhoto(photo) : await placeInTemplate({ photo, template: frame, space: template });
   } catch (e) {
     console.warn('[generate]', e.message);
     return bad(res, /^This photo/.test(e.message) ? e.message : 'Could not make the image. Try another photo or template.', 422);
@@ -330,7 +331,7 @@ r.post('/drafts/:id/generate', requirePerm('can_schedule'), async (req, res) => 
   res.json({ image_url: await signedUrl(path) });
 });
 
-// Step 3: schedule. copyright = { en, zh, ms }; leave a language out to not send it.
+// Step 3: schedule. copyright = { en, zh, ms }; leave a language out to not send it. no_text: true = image only.
 r.post('/posts', requirePerm('can_schedule'), async (req, res) => {
   const texts = req.body.copyright && typeof req.body.copyright === 'object' ? req.body.copyright : {};
   const copyright = LANGS.map((l) => String(texts[l] ?? '').trim()).filter(Boolean).join('\n\n');
@@ -338,7 +339,7 @@ r.post('/posts', requirePerm('can_schedule'), async (req, res) => {
   const botId = String(req.body.bot_id || '');
   const draftId = String(req.body.draft_id || '');
   if (!isUuid(draftId)) return bad(res, 'Upload an image and choose a template first.');
-  if (!copyright) return bad(res, 'Add the copyright text in at least one language.');
+  if (!copyright && req.body.no_text !== true) return bad(res, 'Add the copyright text in at least one language.');
   if (copyright.length > MAX_TEXT) return bad(res, `The text is too long: ${copyright.length} of ${MAX_TEXT} characters.`);
   if (Number.isNaN(when.getTime())) return bad(res, 'Pick a date and time.');
   if (when.getTime() < Date.now() - 60_000) return bad(res, 'Pick a time in the future.');

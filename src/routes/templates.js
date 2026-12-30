@@ -4,11 +4,11 @@ import { Router } from 'express';
 import { admin } from '../supabase.js';
 import { requirePerm } from '../session.js';
 import { readImage, hasImage, saveUpload, removeFiles, store } from '../storage.js';
-import { isReadableImage } from '../image.js';
+import { findSpace } from '../image.js';
 
 export const LANGS = ['zh', 'ms', 'en']; // the order on screen and in the sent post
 const MAX_TEXT = 1024;
-const MIN_AREA = 0.1; // the photo area is at least 10% of the template's width and height
+const MIN_SPACE = 0.1; // the empty space is at least 10% of the template's width and height
 
 const r = Router();
 const manage = requirePerm('can_manage_templates');
@@ -41,26 +41,30 @@ r.get('/', async (req, res) => {
 });
 
 // ---------- image templates ----------
-// The body is the image file; name and photo area are in the address (?name=&x=&y=&w=&h=).
-function readImageForm(q) {
-  const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((k) => (q[k] ? Number(q[k]) : NaN));
-  const e = 0.001; // rounding in the browser
-  if (!(x >= 0 && y >= 0 && w >= MIN_AREA - e && h >= MIN_AREA - e && x + w <= 1 + e && y + h <= 1 + e)) {
-    throw new Error('Drag on the template to mark where the photo goes. Make the area a bit bigger if it is very small.');
+// The body is the image file (PNG with a see-through space for the photo); the name is in the address (?name=).
+async function readSpace(req) {
+  if (!hasImage(req)) throw new Error('Choose a template image.');
+  let space;
+  try {
+    space = await findSpace(req.body);
+  } catch {
+    throw new Error('This file is not an image the system can read. Save it as PNG and try again.');
   }
-  return { name: readName(q.name), x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y) };
+  if (!space || space.w < MIN_SPACE || space.h < MIN_SPACE) {
+    throw new Error('No empty space found. The place for the photo must be see-through (transparent), saved as PNG. White does not count.');
+  }
+  return space;
 }
-const saveImage = async (req) => ((await isReadableImage(req.body)) ? saveUpload(req, `company-${req.company.id}/templates`) : null);
+const folder = (req) => `company-${req.company.id}/templates`;
 
 r.post('/image', manage, readImage, async (req, res) => {
   let form;
   try {
-    form = readImageForm(req.query);
+    form = { name: readName(req.query.name), ...(await readSpace(req)) };
   } catch (e) {
     return bad(res, e.message);
   }
-  const path = hasImage(req) ? await saveImage(req) : null;
-  if (!path) return bad(res, 'Choose a template image.');
+  const path = await saveUpload(req, folder(req));
   const { data, error } = await admin.from('image_templates')
     .insert({ ...form, image_path: path, company_id: req.company.id }).select('id').single();
   if (error) {
@@ -76,14 +80,11 @@ r.put('/image/:id', manage, readImage, async (req, res) => {
   if (!old) return bad(res, GONE, 404);
   let row;
   try {
-    row = readImageForm(req.query);
+    row = { name: readName(req.query.name), ...(hasImage(req) && (await readSpace(req))) };
   } catch (e) {
     return bad(res, e.message);
   }
-  if (hasImage(req)) {
-    row.image_path = await saveImage(req);
-    if (!row.image_path) return bad(res, 'Choose a template image.');
-  }
+  if (hasImage(req)) row.image_path = await saveUpload(req, folder(req));
   const { error } = await admin.from('image_templates').update(row).eq('id', old.id).eq('company_id', req.company.id);
   if (error) {
     if (row.image_path) await removeFiles(row.image_path);

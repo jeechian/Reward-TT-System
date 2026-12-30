@@ -6,18 +6,18 @@
 <title>Reward TT System</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
-<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/img/logo-180.png">
-<meta name="theme-color" content="#7d0b16">
+<link rel="icon" href="/img/logo.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/img/logo-180.png?v=2">
+<meta name="theme-color" content="#f1eaff">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
 <div class="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)]">
 
   <!-- Sidebar (desktop) / top bar + bottom tabs (mobile) -->
-  <aside class="md:sticky md:top-0 md:h-dvh md:overflow-y-auto flex items-center border-b-2 border-gold bg-linear-to-b from-lacquer to-lacquer-deep px-4 py-2.5 [&_:focus-visible]:outline-gold md:flex-col md:items-stretch md:gap-1 md:border-r-2 md:border-b-0 md:px-3.5 md:py-6">
-    <div class="flex shrink-0 items-center gap-2.5 font-serif text-lg leading-tight font-semibold text-gold md:px-1 md:pb-5 md:text-xl"><img src="/img/logo.svg" alt="" class="size-10 md:size-12">Reward TT System</div>
-    <nav aria-label="Main" class="fixed inset-x-0 bottom-0 z-30 flex border-t-2 border-gold bg-lacquer px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_#0000000d] md:static md:flex-col md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none">
+  <aside class="md:sticky md:top-0 md:h-dvh md:overflow-y-auto flex items-center border-b border-line bg-acc-soft px-4 py-2.5 md:flex-col md:items-stretch md:gap-1 md:border-r md:border-b-0 md:px-3.5 md:py-6">
+    <div class="flex shrink-0 items-center gap-2.5 font-serif text-lg leading-tight font-semibold text-acc md:px-1 md:pb-5 md:text-xl"><img src="/img/logo.svg?v=2" alt="" class="size-10 md:size-12">Reward TT System</div>
+    <nav aria-label="Main" class="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_#0000000d] md:static md:flex-col md:gap-1 md:border-0 md:bg-transparent md:p-0 md:shadow-none">
       <button class="nav-btn max-md:min-h-14 max-md:flex-1 max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:text-xs max-[420px]:text-[10px]" data-nav="schedule">
         <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Scheduled<span class="count" id="cPend"></span>
       </button>
@@ -37,7 +37,7 @@
         <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 3.5-6 7-6s6 2 7 6M19 8v6M16 11h6"/></svg>Users
       </button>
     </nav>
-    <div id="me" class="ms-auto min-w-0 truncate pl-3 text-xs text-cream/80 md:ms-0 md:mt-auto md:border-t md:border-gold/40 md:p-3 md:text-[13px] md:break-all md:whitespace-normal"></div>
+    <div id="me" class="ms-auto min-w-0 truncate pl-3 text-xs text-mut md:ms-0 md:mt-auto md:border-t md:border-acc/20 md:p-3 md:text-[13px] md:break-all md:whitespace-normal"></div>
   </aside>
 
   <main class="w-full max-w-[1240px] px-4 pt-6 pb-28 md:px-10 md:pb-16">
@@ -55,16 +55,19 @@
               <img id="dropImg" alt="Selected image" class="absolute inset-0 size-full object-contain" hidden>
             </label>
             <input id="pFile" type="file" accept="image/*" class="sr-only">
+            <button type="button" class="btn btn-sm mt-2.5 w-full" id="cropAgain" hidden>Choose another part of this photo</button>
           </div>
           <div>
             <span class="lbl" id="tplLbl">2. Image template</span>
             <div class="grid grid-cols-3 gap-2.5" id="tplList" role="group" aria-labelledby="tplLbl"></div>
             <button type="button" class="btn btn-sm mt-2.5 w-full" id="tplMore" hidden></button>
+            <div class="mt-2.5 grid gap-2.5" id="tplEnd" role="group" aria-label="Other image options"></div>
           </div>
           <div id="genBox" hidden>
             <span class="lbl">3. Result</span>
             <div class="relative grid min-h-[180px] place-items-center overflow-hidden rounded-[14px] border border-line bg-pan">
               <img id="genImg" alt="Image made from the template" class="max-h-[420px] w-auto max-w-full" hidden>
+              <p id="genErr" role="alert" class="p-4 text-center text-sm text-bad" hidden></p>
               <span id="genWait" role="status" class="absolute inset-0 grid place-items-center bg-white/75 font-semibold text-mut" hidden>Making your image…</span>
             </div>
           </div>
@@ -72,8 +75,10 @@
             <span class="lbl" id="crLbl">4. Copyright template</span>
             <div class="grid grid-cols-3 gap-2.5" id="crList" role="group" aria-labelledby="crLbl"></div>
             <button type="button" class="btn btn-sm mt-2.5 w-full" id="crMore" hidden></button>
+            <div class="mt-2.5 grid grid-cols-2 gap-2.5" id="crEnd" role="group" aria-label="Other copyright options"></div>
             <div id="crBox" class="mt-4" hidden>
-              <div class="mb-3 flex items-start justify-between gap-3"><p class="text-[13px] text-mut" id="crHint"></p><button type="button" class="link shrink-0 text-sm" id="crMode"></button></div>
+              <div class="mb-3 grid grid-cols-2 gap-1 rounded-[12px] bg-acc-soft p-1" id="crModes" role="group" aria-label="How to use this template"><button type="button" class="seg" id="crUse">Use template</button><button type="button" class="seg" id="crMode">Custom based on it</button></div>
+              <p class="mb-3 text-[13px] text-mut" id="crHint"></p>
               <div class="space-y-3" id="crFields"></div>
               <p class="hint" id="crCount"></p>
             </div>
@@ -82,7 +87,9 @@
             <label class="lbl" for="pBot">5. Bot</label><select class="field" id="pBot"></select>
             <div class="mt-3" id="pChannels"></div>
           </div>
-          <div><label class="lbl" for="pAt">6. Send at</label><input class="field" id="pAt" type="datetime-local"></div>
+          <div><label class="lbl" for="pAt">6. Send at</label>
+            <div class="flex gap-2"><input class="field min-w-0 flex-1" id="pAt" type="datetime-local"><button type="button" class="btn shrink-0" id="pNow" aria-pressed="false">Now</button></div>
+            <p class="hint" id="pNowHint" hidden>Sends within about a minute after you press Schedule post.</p></div>
           <p class="err" id="pErr" role="alert"></p>
           <button type="button" class="btn btn-pri w-full" id="pGo">Schedule post</button>
         </div>

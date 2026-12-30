@@ -1,4 +1,5 @@
 import { $, esc, api, toast, fmt, dur, busy, prepareImage } from './common.js';
+import { areaPicker, FULL, isFull } from './area.js';
 import { initTemplates, LANGS, LANG_NAMES, BOX, boxedText } from './templates.js';
 
 const PAGES = ['schedule', 'templates', 'bots', 'history', 'account', 'users'];
@@ -54,7 +55,7 @@ const card = (p, right, extra) => `
   <div class="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-4 rounded-[14px] border border-line p-3 sm:grid-cols-[96px_minmax(0,1fr)_auto]">
     ${p.image_url ? `<img src="${esc(p.image_url)}" alt="" class="h-14 w-[72px] rounded-[10px] object-cover sm:h-[72px] sm:w-24">` : '<div class="h-14 w-[72px] rounded-[10px] bg-pan sm:h-[72px] sm:w-24"></div>'}
     <div>
-      <div class="truncate font-semibold">${esc(p.copyright)}</div>
+      <div class="truncate font-semibold">${esc(p.copyright) || '<span class="text-mut">No text</span>'}</div>
       <div class="mt-0.5 flex flex-wrap gap-x-3.5 gap-y-1 text-sm text-mut"><span>${extra.when}</span><span>${esc(p.bot?.name || 'Removed bot')} → ${extra.where}</span><span class="break-all">by ${esc(p.created_by)}</span></div>
       ${extra.below}
     </div>
@@ -251,7 +252,7 @@ document.addEventListener('click', async (e) => {
     const sent = p.status === 'sent' || p.status === 'failed';
     openDialog(`${p.image_url ? `<img src="${esc(p.image_url)}" alt="" class="mb-3.5 w-full rounded-xl">` : ''}
       <h3 class="mb-2 text-xl">${sent ? (p.status === 'failed' ? 'Not delivered' : 'Sent post') : 'Scheduled post'}</h3>
-      <p class="whitespace-pre-wrap">${esc(p.copyright)}</p>
+      <p class="whitespace-pre-wrap">${esc(p.copyright) || '<span class="text-mut">No text</span>'}</p>
       <p class="hint">${sent ? 'Sent' : 'Sends'} ${esc(fmt(p.sent_at || p.scheduled_at))} via ${esc(p.bot?.name || '—')} to ${esc(sent && p.bot?.telegram ? `${p.delivered_to} channel${p.delivered_to === 1 ? '' : 's'}` : whereText(p.bot))} · by ${esc(p.created_by)}</p>
       ${!sent && p.bot?.communities?.length ? `<p class="hint">${p.bot.communities.map(esc).join(' · ')}</p>` : ''}
       ${p.error ? `<p class="mt-2 text-sm text-bad">${esc(p.error)}</p>` : ''}
@@ -318,13 +319,73 @@ document.addEventListener('submit', async (e) => {
 const drop = $('drop');
 function pickFile(f) {
   if (!f) return;
+  $('pFile').value = '';
   if (!f.type.startsWith('image/') && !/\.(heic|heif)$/i.test(f.name)) return toast('Not an image', 'Choose a photo or image file.', 'bad');
+  cropDialog(f, FULL);
+}
+// True when every pixel is see-through (e.g. an empty PNG export).
+function isEmpty(img) {
+  const size = 200;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, size, size);
+  const { data } = ctx.getImageData(0, 0, size, size);
+  for (let i = 3; i < data.length; i += 4) if (data[i]) return false;
+  return true;
+}
+// Choose the part of the photo to use. Nothing changes until "Use this part" is pressed.
+function cropDialog(file, start) {
+  const url = URL.createObjectURL(file);
+  openDialog(`<h3 class="text-xl">Choose the part to use</h3>
+    <p class="mt-1 mb-3 text-sm text-mut">Drag on the photo to mark a part. Drag the box to move it, or its corners to resize it.</p>
+    <div class="grid place-items-center rounded-lg bg-pan p-3"><div id="cropStage" class="checker relative cursor-crosshair touch-none select-none"><img id="cropImg" alt="Your photo" draggable="false" class="pointer-events-none block max-h-[55vh] max-w-full"></div></div>
+    <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-sm" id="cropAll">Whole photo</button><button type="button" class="btn btn-sm" id="cropFit" hidden>Match template shape</button></div>
+    <div class="mt-5 flex justify-end gap-2.5 max-sm:[&>*]:flex-1"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn-pri" id="cropOk" disabled>Use this part</button></div>`);
+  dlg.addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
+  const img = $('cropImg');
+  img.onerror = () => {
+    dlg.close();
+    toast('Cannot read this image', 'For example iPhone HEIC. Save or share it as JPG/PNG and try again.', 'bad');
+  };
+  img.onload = () => {
+    if (isEmpty(img)) {
+      dlg.close();
+      return toast('This picture is empty', 'It is fully see-through, so there is nothing to show. Choose another file.', 'bad');
+    }
+    const picker = areaPicker($('cropStage'), start);
+    $('cropOk').disabled = false;
+    $('cropAll').onclick = () => picker.set(FULL);
+    // The biggest box with the shape of the template's space: then the template is not stretched.
+    const t = S.imgTpls.find((x) => x.id === S.template);
+    const card = t && document.querySelector(`#tplList [data-tpl="${CSS.escape(t.id)}"] img`);
+    if (card?.naturalWidth) {
+      const want = ((t.w * card.naturalWidth) / (t.h * card.naturalHeight)) / (img.naturalWidth / img.naturalHeight);
+      const w = Math.min(1, want), h = Math.min(1, 1 / want);
+      $('cropFit').hidden = false;
+      $('cropFit').onclick = () => picker.set({ x: (1 - w) / 2, y: (1 - h) / 2, w, h });
+    }
+    $('cropOk').onclick = () => {
+      const area = picker.get();
+      dlg.close();
+      usePhoto(file, area);
+    };
+  };
+  img.src = url;
+}
+function usePhoto(file, area) {
   clearImage();
-  $('dropImg').src = URL.createObjectURL(f);
-  $('dropImg').hidden = false;
+  S.photo = { file, area };
   $('dropText').hidden = true;
+  $('cropAgain').hidden = false;
   // Upload straight away. Kept as a promise, so choosing a template can wait for it.
-  const upload = prepareImage(f).then((blob) => api('/api/drafts', { method: 'POST', blob })).then((r) => r.id);
+  const upload = prepareImage(file, { crop: isFull(area) ? null : area }).then((blob) => {
+    if (S.upload === upload) {
+      $('dropImg').src = URL.createObjectURL(blob);
+      $('dropImg').hidden = false;
+    }
+    return api('/api/drafts', { method: 'POST', blob });
+  }).then((r) => r.id);
   S.upload = upload;
   upload.catch((e) => {
     if (S.upload !== upload) return; // another image was chosen meanwhile
@@ -333,16 +394,18 @@ function pickFile(f) {
   });
   if (S.template) generate();
 }
+$('cropAgain').onclick = () => cropDialog(S.photo.file, S.photo.area);
 function clearImage() {
   S.job++; // ignore answers that are still on their way
-  S.upload = null;
+  S.upload = S.photo = null;
+  $('cropAgain').hidden = true;
   S.ready = false;
   if ($('dropImg').src) URL.revokeObjectURL($('dropImg').src);
   $('dropImg').removeAttribute('src');
   $('dropImg').hidden = true;
   $('dropText').hidden = false;
   $('pFile').value = '';
-  $('genBox').hidden = $('genImg').hidden = $('genWait').hidden = true;
+  $('genBox').hidden = $('genImg').hidden = $('genErr').hidden = $('genWait').hidden = true;
   $('genImg').removeAttribute('src');
   $('pErr').textContent = '';
 }
@@ -363,8 +426,8 @@ function moreButton(btn, all) {
 // Big window with every template. choose(id) is called with the clicked one.
 function pickFromAll(title, columns, cards, attr, choose) {
   openDialog(`<div class="flex h-full flex-col">
-    <div class="flex items-center justify-between gap-3 border-b-2 border-gold bg-lacquer py-3 pr-3 pl-5"><h3 class="text-xl text-gold">${esc(title)}</h3>
-      <button type="button" data-close aria-label="Close" class="grid size-11 cursor-pointer place-items-center rounded-[10px] text-gold hover:bg-white/10 focus-visible:outline-gold"><svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="flex items-center justify-between gap-3 border-b border-line bg-acc-soft py-3 pr-3 pl-5"><h3 class="text-xl">${esc(title)}</h3>
+      <button type="button" data-close aria-label="Close" class="grid size-11 cursor-pointer place-items-center rounded-[10px] text-acc hover:bg-white"><svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="allList" class="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4 sm:p-5 ${columns}">${cards}</div></div>`, true);
   $('allList').onclick = (e) => {
     const card = e.target.closest(`[${attr}]`);
@@ -374,6 +437,10 @@ function pickFromAll(title, columns, cards, attr, choose) {
   };
 }
 
+// Choices that are not templates. They always come last.
+const NONE = 'none', CUSTOM = 'custom';
+const endCard = (attr, id, on, title, hint) => `
+    <button type="button" ${attr}="${id}" aria-pressed="${on}" class="cursor-pointer rounded-[14px] border-2 px-3 py-2 text-left ${picked(on)}"><b class="block text-sm">${title}</b><span class="text-xs text-mut">${hint}</span></button>`;
 const imgCard = (t) => `
     <button type="button" data-tpl="${esc(t.id)}" aria-pressed="${S.template === t.id}" class="cursor-pointer rounded-[14px] border-2 p-2 text-left ${picked(S.template === t.id)}">
       <img src="${esc(t.image_url)}" alt="" class="mb-2 aspect-square w-full rounded-lg bg-pan object-contain">
@@ -382,11 +449,12 @@ const imgCard = (t) => `
 function renderImgPicker() {
   $('tplList').innerHTML = shortList(S.imgTpls, S.template).map(imgCard).join('') || noTemplates('image templates');
   moreButton($('tplMore'), S.imgTpls);
+  $('tplEnd').innerHTML = endCard('data-tpl', NONE, S.template === NONE, 'None', 'Send the photo without a template');
 }
 $('tplMore').onclick = () => pickFromAll('Image templates', 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5', S.imgTpls.map(imgCard).join(''), 'data-tpl', chooseImage);
-$('tplList').onclick = (e) => chooseImage(e.target.closest('[data-tpl]')?.dataset.tpl);
+$('tplList').onclick = $('tplEnd').onclick = (e) => chooseImage(e.target.closest('[data-tpl]')?.dataset.tpl);
 function chooseImage(id) {
-  if (!S.imgTpls.some((t) => t.id === id)) return;
+  if (id !== NONE && !S.imgTpls.some((t) => t.id === id)) return;
   S.template = id;
   renderImgPicker();
   if (S.upload) generate();
@@ -398,6 +466,7 @@ async function generate() {
   const upload = S.upload;
   S.ready = false;
   $('pErr').textContent = '';
+  $('genErr').hidden = true;
   $('genBox').hidden = $('genWait').hidden = false;
   try {
     const draft = await upload;
@@ -413,8 +482,10 @@ async function generate() {
     S.ready = true;
   } catch (e) {
     if (job !== S.job) return;
-    $('genBox').hidden = $('genImg').hidden;
-    $('pErr').textContent = e.message;
+    // Never leave the previous result on screen: it is not what will be sent.
+    $('genImg').hidden = true;
+    $('genErr').textContent = e.message;
+    $('genErr').hidden = false;
   } finally {
     if (job === S.job) $('genWait').hidden = true;
   }
@@ -422,9 +493,15 @@ async function generate() {
 
 // ---------- copyright template: fill in the boxes, or change the text for this post only ----------
 // S.cr = { id, on: {en: true}, values: {en: {Price: '10'}}, own: {en: {Price: true}}, free: null | {en: 'text'} }
+// id 'custom' = written from scratch (always free text), 'none' = no text.
 const crTpl = () => S.crTpls.find((t) => t.id === S.cr?.id);
-const crLangs = () => LANGS.filter((l) => crTpl()?.[l]);
+const crLangs = () => (S.cr?.id === CUSTOM ? LANGS : LANGS.filter((l) => crTpl()?.[l]));
 function chooseCopyright(id) {
+  if (id === NONE || id === CUSTOM) {
+    const all = (v) => Object.fromEntries(LANGS.map((l) => [l, v]));
+    S.cr = id === NONE ? { id } : { id, on: all(true), free: all('') };
+    return renderCopyright();
+  }
   const t = S.crTpls.find((x) => x.id === id);
   const each = (v) => Object.fromEntries(LANGS.filter((l) => t?.[l]).map((l) => [l, v()]));
   S.cr = t ? { id, on: each(() => true), values: each(() => ({})), own: each(() => ({})), free: null } : null;
@@ -442,11 +519,14 @@ $('crMore').onclick = () => pickFromAll('Copyright templates', 'sm:grid-cols-2 l
 function renderCopyright() {
   $('crList').innerHTML = shortList(S.crTpls, S.cr?.id).map((t) => crCard(t)).join('') || noTemplates('copyright templates');
   moreButton($('crMore'), S.crTpls);
-  $('crBox').hidden = !S.cr;
-  if (!S.cr) return;
+  $('crEnd').innerHTML = endCard('data-cr', CUSTOM, S.cr?.id === CUSTOM, 'Custom, no template', 'Write everything yourself') + endCard('data-cr', NONE, S.cr?.id === NONE, 'None', 'Send only the image');
+  $('crBox').hidden = !S.cr || S.cr.id === NONE;
+  if ($('crBox').hidden) return ($('crFields').innerHTML = '');
   const free = S.cr.free;
-  $('crHint').textContent = free ? 'Change the text as you like. This is only for this post; the template stays the same.' : 'Fill in the empty boxes. Ticked languages are sent together, in this order.';
-  $('crMode').textContent = free ? 'Back to template' : 'Modify text';
+  $('crModes').hidden = S.cr.id === CUSTOM;
+  $('crHint').textContent = S.cr.id === CUSTOM ? 'Write at least one language. Empty ones are left out. Ticked languages are sent together, in this order.' : free ? 'Change the text as you like. This is only for this post; the template stays the same.' : 'Fill in the empty boxes. Ticked languages are sent together, in this order.';
+  $('crUse').setAttribute('aria-pressed', !free);
+  $('crMode').setAttribute('aria-pressed', Boolean(free));
   $('crFields').innerHTML = crLangs().map((l) => `
     <div>
       <label class="mb-1.5 flex w-fit cursor-pointer items-center gap-2 text-sm font-semibold"><input type="checkbox" data-on="${l}" class="size-4 accent-acc" ${S.cr.on[l] ? 'checked' : ''}>${LANG_NAMES[l]}</label>
@@ -462,9 +542,16 @@ function renderCopyright() {
 function pickCopyright(id) {
   if (id && id !== S.cr?.id) chooseCopyright(id);
 }
-$('crList').onclick = (e) => pickCopyright(e.target.closest('[data-cr]')?.dataset.cr);
+$('crList').onclick = $('crEnd').onclick = (e) => pickCopyright(e.target.closest('[data-cr]')?.dataset.cr);
 $('crMode').onclick = () => {
-  S.cr.free = S.cr.free ? null : Object.fromEntries(crLangs().map((l) => [l, filled(l)]));
+  if (S.cr.free) return;
+  S.cr.free = S.cr.kept || Object.fromEntries(crLangs().map((l) => [l, filled(l)]));
+  renderCopyright();
+};
+$('crUse').onclick = () => {
+  if (!S.cr.free) return;
+  S.cr.kept = S.cr.free; // still there when switching back, unless a box is changed
+  S.cr.free = null;
   renderCopyright();
 };
 $('crBox').addEventListener('input', (e) => {
@@ -472,6 +559,7 @@ $('crBox').addEventListener('input', (e) => {
   if (on) S.cr.on[on] = e.target.checked;
   if (free) S.cr.free[free] = e.target.value;
   if (box) {
+    S.cr.kept = null;
     // The same box in another language gets the same value, until it is typed there itself.
     S.cr.own[lang][box] = Boolean(e.target.value);
     for (const el of $('crFields').querySelectorAll('[data-box]')) {
@@ -505,16 +593,16 @@ async function loadTemplates() {
   shownAt = Date.now();
   S.imgTpls = r.image;
   S.crTpls = r.copyright;
-  if (S.template && !S.imgTpls.some((t) => t.id === S.template)) { // deleted meanwhile
+  if (S.template && S.template !== NONE && !S.imgTpls.some((t) => t.id === S.template)) { // deleted meanwhile
     S.template = null;
     S.job++;
     S.ready = false;
     $('genBox').hidden = true;
   }
-  if (S.cr && !crTpl()) S.cr = null;
+  if (S.cr && ![NONE, CUSTOM].includes(S.cr.id) && !crTpl()) S.cr = null;
   templates.render();
   renderImgPicker();
-  if (!S.cr) renderCopyright();
+  renderCopyright();
 }
 const templates = initTemplates({
   S, openDialog, dlg, confirmDialog,
@@ -522,7 +610,7 @@ const templates = initTemplates({
     await loadTemplates();
     // The one chosen in the form was changed: use the new version.
     if (kind === 'image' && S.template === id && S.upload) generate();
-    if (kind === 'copyright') chooseCopyright(S.cr?.id === id ? id : S.cr?.id);
+    if (kind === 'copyright' && S.cr?.id === id) chooseCopyright(id);
   }),
 });
 
@@ -532,29 +620,41 @@ drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('border-acc');
 drop.ondragleave = () => drop.classList.remove('border-acc');
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('border-acc'); pickFile(e.dataTransfer.files[0]); };
 
+// "Now" means the moment Schedule is pressed, so it never becomes a time in the past.
+function setNow(on) {
+  S.sendNow = on;
+  if (on) $('pAt').value = toLocalInput(new Date());
+  $('pNow').setAttribute('aria-pressed', on);
+  $('pNow').classList.toggle('btn-pri', on);
+  $('pNowHint').hidden = !on;
+}
+$('pNow').onclick = () => setNow(true);
+$('pAt').oninput = () => setNow(false);
+
 $('pGo').onclick = async () => {
-  const when = new Date($('pAt').value);
+  const when = S.sendNow ? new Date() : new Date($('pAt').value);
   const bot = $('pBot').value;
   let err = '';
   if (!S.upload) err = 'Choose an image.';
-  else if (!S.template) err = 'Choose an image template.';
+  else if (!S.template) err = 'Choose an image template, or None.';
   else if (!S.ready) err = 'Wait for the image to finish, or choose the template again.';
-  else if (!S.cr) err = 'Choose a copyright template.';
-  else if (!S.cr.free && emptyBox()) err = `Fill in "${emptyBox().dataset.box}" (${LANG_NAMES[emptyBox().dataset.lang]}).`;
-  else if (!textLength()) err = 'Add the copyright text in at least one language.';
+  else if (!S.cr) err = 'Choose a copyright template, Custom or None.';
+  else if (S.cr.id !== NONE && !S.cr.free && emptyBox()) err = `Fill in "${emptyBox().dataset.box}" (${LANG_NAMES[emptyBox().dataset.lang]}).`;
+  else if (S.cr.id !== NONE && !textLength()) err = 'Add the copyright text in at least one language.';
   else if (textLength() > MAX_TEXT) err = `The text is too long. Shorten it to ${MAX_TEXT} characters or untick a language.`;
   else if (!bot) err = can('can_manage_bots') ? 'Add a bot first (Bots page).' : 'There is no bot yet. Ask your admin to add one.';
   else if (Number.isNaN(when.getTime())) err = 'Pick a date and time.';
-  else if (when <= new Date()) err = 'Pick a time in the future.';
+  else if (!S.sendNow && when <= new Date()) err = 'Pick a time in the future.';
   $('pErr').textContent = err;
   if (err) return;
 
   try {
     await busy($('pGo'), 'Scheduling…', async () => api('/api/posts', {
       method: 'POST',
-      body: { draft_id: await S.upload, copyright: chosenText(), scheduled_at: when.toISOString(), bot_id: bot },
+      body: { draft_id: await S.upload, copyright: chosenText(), no_text: S.cr.id === NONE, scheduled_at: when.toISOString(), bot_id: bot },
     }));
-    toast('Scheduled', `Will send ${fmt(when)}.`);
+    toast('Scheduled', S.sendNow ? 'Will send within about a minute.' : `Will send ${fmt(when)}.`);
+    setNow(false);
     clearImage();
     S.template = null;
     renderImgPicker();

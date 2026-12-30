@@ -71,36 +71,46 @@ export async function busy(btn, label, fn) {
 // file <= 3.5 MB. Images that already fit are sent untouched.
 const MAX_SIDE = 2560;
 const MAX_BYTES = 3.5 * 1024 * 1024;
-export async function prepareImage(file) {
+// crop = the part to use, as fractions. keepAlpha = stay PNG, so see-through parts stay see-through.
+export async function prepareImage(file, { crop = null, keepAlpha = false } = {}) {
   let bmp;
   try {
     bmp = await createImageBitmap(file);
   } catch {
     throw new Error('This browser cannot read that image (e.g. iPhone HEIC). Save or share it as JPG/PNG and try again.');
   }
-  const { width: w0, height: h0 } = bmp;
-  if (Math.max(w0, h0) / Math.min(w0, h0) > 5) {
+  try {
+    const c = crop || { x: 0, y: 0, w: 1, h: 1 };
+    const w0 = Math.max(1, Math.round(bmp.width * c.w)), h0 = Math.max(1, Math.round(bmp.height * c.h));
+    if (Math.max(w0, h0) / Math.min(w0, h0) > 5) throw new Error('This image is too long and thin. Choose a wider part or another image.');
+    if (!crop && /^image\/(jpeg|png)$/.test(file.type) && file.size <= MAX_BYTES && Math.max(w0, h0) <= MAX_SIDE) {
+      return file; // already fits: upload the original
+    }
+    const canvas = document.createElement('canvas');
+    const draw = (scale) => {
+      canvas.width = Math.max(1, Math.round(w0 * scale));
+      canvas.height = Math.max(1, Math.round(h0 * scale));
+      const ctx = canvas.getContext('2d');
+      if (!keepAlpha) {
+        ctx.fillStyle = '#fff'; // transparent areas become white, like Telegram shows them
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(bmp, bmp.width * c.x, bmp.height * c.y, w0, h0, 0, 0, canvas.width, canvas.height);
+    };
+    const save = (type, q) => new Promise((r) => canvas.toBlob(r, type, q));
+    let scale = Math.min(1, MAX_SIDE / Math.max(w0, h0)), out = null;
+    draw(scale);
+    if (keepAlpha) { // PNG has no quality setting: make it smaller until it fits
+      while ((out = await save('image/png')) && out.size > MAX_BYTES) draw((scale *= 0.8));
+    } else {
+      for (const q of [0.92, 0.85, 0.75, 0.65, 0.5]) {
+        out = await save('image/jpeg', q);
+        if (out && out.size <= MAX_BYTES) break;
+      }
+    }
+    if (!out) throw new Error('Could not prepare the image. Try another image.');
+    return out;
+  } finally {
     bmp.close?.();
-    throw new Error('This image is too long and thin. Crop it and try again.');
   }
-  if (/^image\/(jpeg|png)$/.test(file.type) && file.size <= MAX_BYTES && Math.max(w0, h0) <= MAX_SIDE) {
-    bmp.close?.();
-    return file; // already fits: upload the original
-  }
-  const scale = Math.min(1, MAX_SIDE / Math.max(w0, h0));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(w0 * scale));
-  canvas.height = Math.max(1, Math.round(h0 * scale));
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff'; // transparent areas become white, like Telegram shows them
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  bmp.close?.();
-  let out = null;
-  for (const q of [0.92, 0.85, 0.75, 0.65, 0.5]) {
-    out = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
-    if (out && out.size <= MAX_BYTES) break;
-  }
-  if (!out) throw new Error('Could not prepare the image. Try another image.');
-  return out;
 }
