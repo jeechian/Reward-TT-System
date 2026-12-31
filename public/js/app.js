@@ -603,15 +603,13 @@ function countText() {
   $('crCount').classList.toggle('text-bad', n > MAX_TEXT);
 }
 
-let shownTemplates = '', shownAt = 0;
+let shownTemplates = '';
 async function loadTemplates() {
   const r = await api('/api/templates');
-  // Nothing new: leave the lists alone, so a click is never lost. (Image links change
-  // every time and work for an hour, so they are renewed after 30 minutes.)
-  const now = JSON.stringify([r, S.me?.can], (k, v) => (k === 'image_url' ? undefined : v));
-  if (now === shownTemplates && Date.now() - shownAt < 30 * 60_000) return;
+  // Nothing new: leave the lists alone, so a click is never lost.
+  const now = JSON.stringify([r, S.me?.can]);
+  if (now === shownTemplates) return;
   shownTemplates = now;
-  shownAt = Date.now();
   S.imgTpls = r.image;
   S.crTpls = r.copyright;
   if (S.template && S.template !== NONE && !S.imgTpls.some((t) => t.id === S.template)) { // deleted meanwhile

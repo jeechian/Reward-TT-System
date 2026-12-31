@@ -5,7 +5,7 @@ import { admin, anon } from '../supabase.js';
 import { requireAuth, loadCompany, requireAdmin, requirePerm, PERMS, setSession } from '../session.js';
 import { generatePassword } from '../password.js';
 import { placeInTemplate, plainPhoto } from '../image.js';
-import { store, removeFiles, readImage, download, saveUpload } from '../storage.js';
+import { store, removeFiles, readImage, download, saveUpload, sendImage } from '../storage.js';
 import templateRoutes, { LANGS, findTemplate } from './templates.js';
 import { checkBotUrl, normalizeBotUrl, testBot, syncCommunities, addChannelManually, isTelegram } from '../sender.js';
 
@@ -370,18 +370,7 @@ r.get('/posts/:id/image', async (req, res) => {
     .eq('id', req.params.id).eq('company_id', req.company.id).in('status', ['pending', 'sending']).maybeSingle();
   if (error) throw error;
   if (!data) return bad(res, 'This post was already sent, so its image is gone.', 404);
-  const bucket = admin.storage.from(config.bucket);
-  const { data: file, error: fErr } = await bucket.download(data.image_path);
-  if (fErr) return bad(res, 'The image could not be loaded.', 404);
-  // Vercel cannot answer with more than 4.5 MB: send the browser to the file itself.
-  if (file.size > 4.3 * 1024 * 1024) {
-    const { data: signed } = await bucket.createSignedUrl(data.image_path, 3600);
-    return signed?.signedUrl ? res.redirect(signed.signedUrl) : bad(res, 'The image could not be loaded.', 404);
-  }
-  // The image of a post never changes, so the browser keeps it and View shows that copy first.
-  // private = only this person's browser. Signing out clears it (see /auth/logout).
-  res.set('Cache-Control', 'private, max-age=2592000, immutable');
-  res.type(data.image_path.split('.').pop()).send(Buffer.from(await file.arrayBuffer()));
+  await sendImage(res, data.image_path); // the image of a post never changes
 });
 
 // Only posts that have not been sent can be deleted by the user.

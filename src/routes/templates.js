@@ -3,7 +3,7 @@
 import { Router } from 'express';
 import { admin } from '../supabase.js';
 import { requirePerm } from '../session.js';
-import { readImage, hasImage, saveUpload, removeFiles, store } from '../storage.js';
+import { readImage, hasImage, saveUpload, removeFiles, sendImage } from '../storage.js';
 import { findSpace } from '../image.js';
 
 export const LANGS = ['zh', 'ms', 'en']; // the order on screen and in the sent post
@@ -15,6 +15,8 @@ const manage = requirePerm('can_manage_templates');
 const bad = (res, error, status = 400) => res.status(status).json({ error });
 const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v));
 const GONE = 'Template not found.';
+// Every uploaded picture gets a new file name, so this changes only when the picture does.
+const version = (path) => path.split('/').pop().split('.')[0];
 
 export async function findTemplate(table, id, companyId) {
   if (!isUuid(id)) return null;
@@ -32,12 +34,15 @@ r.get('/', async (req, res) => {
   const get = (table, cols) => admin.from(table).select(cols).eq('company_id', req.company.id).order('created_at');
   const [img, cr] = await Promise.all([get('image_templates', 'id,name,image_path,x,y,w,h'), get('copyright_templates', 'id,name,en,zh,ms')]);
   if (img.error || cr.error) throw img.error || cr.error;
-  const urls = {};
-  if (img.data.length) {
-    const { data: signed } = await store().createSignedUrls(img.data.map((t) => t.image_path), 3600);
-    for (const s of signed || []) if (s.signedUrl) urls[s.path] = s.signedUrl;
-  }
-  res.json({ image: img.data.map(({ image_path, ...t }) => ({ ...t, image_url: urls[image_path] || null })), copyright: cr.data });
+  res.json({ image: img.data.map(({ image_path, ...t }) => ({ ...t, image_url: `/api/templates/image/${t.id}/file?v=${version(image_path)}` })), copyright: cr.data });
+});
+
+// The picture itself. The browser keeps it until the address changes (a new picture).
+r.get('/image/:id/file', async (req, res) => {
+  const t = await findTemplate('image_templates', req.params.id, req.company.id);
+  if (!t) return bad(res, GONE, 404);
+  // An old address: show the new picture, but never keep it under the old address.
+  await sendImage(res, t.image_path, req.query.v === version(t.image_path));
 });
 
 // ---------- image templates ----------
